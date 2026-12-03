@@ -1,7 +1,9 @@
 # app/pipeline.py
 import os
 import io
+import math
 import re
+from collections import Counter
 from pathlib import Path
 
 import spacy
@@ -803,6 +805,294 @@ def verify_factual_integrity(
     }
 
 
+# ==============================================================================
+# STATISTICAL PHYSICS & INFORMATION-THEORETIC LEGAL INTELLIGENCE ENGINE
+# ==============================================================================
+
+LEGAL_STOPWORDS = frozenset({
+    "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
+    "been", "have", "has", "had", "not", "but", "his", "her", "their", "they",
+    "which", "who", "whom", "what", "when", "where", "there", "here", "such",
+    "also", "into", "upon", "under", "over", "after", "before", "between",
+    "shall", "may", "can", "could", "would", "should", "will", "being", "made",
+    "said", "case", "court", "order", "dated", "para", "page", "learned",
+    "counsel", "hon", "ble", "shri", "smt", "mr", "mrs", "dr", "no", "nos",
+})
+
+
+def _tokenize_legal_content(text: str) -> list[str]:
+    """Extracts normalized content tokens for information-theoretic modeling."""
+    tokens = re.findall(r"\b[a-z0-9]{3,}\b", text.casefold())
+    return [t for t in tokens if t not in LEGAL_STOPWORDS and not t.isdigit()]
+
+
+def compute_shannon_entropy(text: str) -> dict[str, float]:
+    """
+    Computes Boltzmann-Shannon Information Entropy over legal content tokens:
+        H(X) = -sum_i p(x_i) * log2(p(x_i))
+        H_norm = H(X) / log2(|V|) in [0, 1]
+    """
+    tokens = _tokenize_legal_content(text)
+    total = len(tokens)
+    if total == 0:
+        return {
+            "entropy_bits": 0.0,
+            "normalized_entropy": 0.0,
+            "vocabulary_size": 0,
+            "token_count": 0,
+        }
+
+    counts = Counter(tokens)
+    vocab_size = len(counts)
+    entropy_bits = -sum(
+        (c / total) * math.log2(c / total)
+        for c in counts.values()
+        if c > 0
+    )
+    max_entropy = math.log2(vocab_size) if vocab_size > 1 else 1.0
+    normalized_entropy = min(1.0, entropy_bits / max_entropy) if vocab_size > 1 else 0.0
+
+    return {
+        "entropy_bits": round(entropy_bits, 4),
+        "normalized_entropy": round(normalized_entropy, 4),
+        "vocabulary_size": vocab_size,
+        "token_count": total,
+    }
+
+
+def select_high_entropy_salient_text(text: str, max_chars: int = 12000) -> str:
+    """
+    Entropy-Guided Salience Selection:
+    Replaces naive character slicing with Boltzmann-Shannon entropy + legal concept
+    energy scoring per sentence, preserving the highest-information passages in
+    original narrative order up to `max_chars`.
+    """
+    if not text or len(text) <= max_chars:
+        return text
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) > 25]
+    if not sentences:
+        return text[:max_chars]
+
+    # Compute document-level inverse document frequency (IDF) proxy as surprise weight
+    doc_tokens = _tokenize_legal_content(text)
+    doc_counts = Counter(doc_tokens)
+    total_doc_tokens = max(1, len(doc_tokens))
+
+    scored_sentences = []
+    for idx, sent in enumerate(sentences):
+        ent_stats = compute_shannon_entropy(sent)
+        sent_tokens = _tokenize_legal_content(sent)
+        if not sent_tokens:
+            continue
+
+        # Mean Shannon self-information I(w) = -log2(P_doc(w))
+        avg_self_info = sum(
+            -math.log2(max(1, doc_counts[w]) / total_doc_tokens)
+            for w in sent_tokens
+        ) / len(sent_tokens)
+
+        # Legal concept energy boost (statutes, citations, holding indicators)
+        legal_energy = 0.0
+        if re.search(r"\b(?:Section|Article|Act|SCC|AIR|INSC|§)\b", sent, re.IGNORECASE):
+            legal_energy += 0.35
+        if re.search(r"\b(?:held|overruled|followed|constitutional|quashed|dismissed|allowed|ratio)\b", sent, re.IGNORECASE):
+            legal_energy += 0.30
+
+        salience_score = (0.45 * ent_stats["normalized_entropy"]) + (0.35 * min(1.0, avg_self_info / 12.0)) + legal_energy
+        scored_sentences.append((idx, salience_score, sent))
+
+    # Select top-scoring sentences within character budget, then restore narrative order
+    scored_sentences.sort(key=lambda x: x[1], reverse=True)
+    selected = []
+    char_count = 0
+    for idx, _, sent in scored_sentences:
+        if char_count + len(sent) + 1 <= max_chars:
+            selected.append((idx, sent))
+            char_count += len(sent) + 1
+        if char_count >= max_chars * 0.96:
+            break
+
+    selected.sort(key=lambda x: x[0])
+    return " ".join(sent for _, sent in selected) if selected else text[:max_chars]
+
+
+def compute_information_divergence_audit(source_text: str, summary_text: str) -> dict[str, object]:
+    """
+    Information-Theoretic Faithfulness & Compression Audit:
+    Computes Kullback-Leibler (KL) Divergence and Jensen-Shannon (JS) Divergence
+    between the legal concept probability distributions of the source judgment (P)
+    and generated brief (Q), using Dirichlet/Laplace smoothing (alpha = 1e-4).
+
+        D_KL(P || Q) = sum_i P(i) * log2(P(i) / Q(i))
+        D_JS(P || Q) = 0.5 * D_KL(P || M) + 0.5 * D_KL(Q || M),  M = 0.5 * (P + Q)
+        Fidelity     = 1 - sqrt(D_JS(P || Q))  in [0, 1]
+    """
+    src_tokens = _tokenize_legal_content(source_text)
+    sum_tokens = _tokenize_legal_content(summary_text)
+
+    src_entropy = compute_shannon_entropy(source_text)
+    sum_entropy = compute_shannon_entropy(summary_text)
+
+    if not src_tokens or not sum_tokens:
+        return {
+            "source_entropy_bits": src_entropy["entropy_bits"],
+            "summary_entropy_bits": sum_entropy["entropy_bits"],
+            "source_normalized_entropy": src_entropy["normalized_entropy"],
+            "summary_normalized_entropy": sum_entropy["normalized_entropy"],
+            "kl_divergence_bits": 0.0,
+            "js_divergence": 0.0,
+            "information_preservation_fidelity": 0.0,
+            "fidelity_percentage": "0.0%",
+            "fidelity_grade": "Insufficient Signal",
+        }
+
+    src_counts = Counter(src_tokens)
+    sum_counts = Counter(sum_tokens)
+
+    # Focus on the top salient legal vocabulary of the source + all summary tokens
+    top_src_vocab = {w for w, _ in src_counts.most_common(400)}
+    vocab = sorted(top_src_vocab.union(sum_counts.keys()))
+    vocab_len = len(vocab)
+    alpha = 1e-4
+
+    src_total = sum(src_counts[w] for w in vocab) + alpha * vocab_len
+    sum_total = sum(sum_counts[w] for w in vocab) + alpha * vocab_len
+
+    p = [(src_counts[w] + alpha) / src_total for w in vocab]
+    q = [(sum_counts[w] + alpha) / sum_total for w in vocab]
+    m = [0.5 * (pi + qi) for pi, qi in zip(p, q)]
+
+    kl_p_q = sum(pi * math.log2(pi / qi) for pi, qi in zip(p, q))
+    kl_p_m = sum(pi * math.log2(pi / mi) for pi, mi in zip(p, m))
+    kl_q_m = sum(qi * math.log2(qi / mi) for qi, mi in zip(q, m))
+
+    js_div = max(0.0, min(1.0, 0.5 * kl_p_m + 0.5 * kl_q_m))
+    # Jensen-Shannon metric distance is sqrt(JS_div) in [0, 1]
+    fidelity = max(0.0, min(1.0, 1.0 - math.sqrt(js_div)))
+
+    grade = (
+        "High Information Fidelity"
+        if fidelity >= 0.65
+        else "Moderate Information Fidelity"
+        if fidelity >= 0.45
+        else "High Compression / Divergence"
+    )
+
+    return {
+        "source_entropy_bits": src_entropy["entropy_bits"],
+        "summary_entropy_bits": sum_entropy["entropy_bits"],
+        "source_normalized_entropy": src_entropy["normalized_entropy"],
+        "summary_normalized_entropy": sum_entropy["normalized_entropy"],
+        "kl_divergence_bits": round(kl_p_q, 4),
+        "js_divergence": round(js_div, 4),
+        "information_preservation_fidelity": round(fidelity, 4),
+        "fidelity_percentage": f"{round(fidelity * 100, 1)}%",
+        "fidelity_grade": grade,
+    }
+
+
+def compute_precedent_diffusion_centrality(text: str, precedents: list[dict]) -> list[dict]:
+    """
+    Network Physics / Markov Diffusion Equilibrium for Precedent Authority:
+    Models cited precedents as nodes in a co-occurrence interaction graph across
+    judgment paragraphs. Computes the steady-state eigenvector via power-iteration
+    random walk with damping factor d = 0.85:
+        pi^(t+1) = d * T^T * pi^(t) + (1 - d) / N
+    Annotates each precedent with its equilibrium centrality score and authority tier.
+    """
+    n = len(precedents)
+    if n == 0:
+        return precedents
+
+    if n == 1:
+        item = dict(precedents[0])
+        item["centrality_score"] = 1.0
+        item["diffusion_equilibrium_pct"] = "100.0%"
+        item["authority_tier"] = "Anchoring Precedent"
+        return [item]
+
+    # Partition text into paragraphs/windows to measure doctrinal co-occurrence
+    windows = [w.strip() for w in re.split(r"\n{2,}|(?<=[.!?])\s+(?=[A-Z])", text) if len(w.strip()) > 30]
+    if not windows:
+        windows = [text]
+
+    # Build key matching tokens for each precedent
+    precedent_keys = []
+    for p in precedents:
+        name = p.get("case_name", "")
+        tokens = [
+            t for t in re.findall(r"\b[a-z0-9]{3,}\b", name.casefold())
+            if t not in {"state", "union", "india", "others", "ors", "anr", "versus", "the", "case"}
+        ]
+        precedent_keys.append(tokens[:4] if tokens else [name.casefold()])
+
+    # Count individual occurrences and co-occurrences in windows
+    freq = [0] * n
+    adj = [[0.0] * n for _ in range(n)]
+
+    for win in windows:
+        win_lower = win.casefold()
+        present = []
+        for idx, keys in enumerate(precedent_keys):
+            if any(k in win_lower for k in keys):
+                present.append(idx)
+                freq[idx] += 1
+        for i in present:
+            for j in present:
+                if i != j:
+                    adj[i][j] += 1.0
+
+    # Add baseline coupling weighted by citation frequency and treatment strength
+    for i in range(n):
+        treatment = precedents[i].get("treatment", "")
+        treatment_boost = 1.35 if "Overruled" in treatment or "Followed" in treatment else 1.0
+        for j in range(n):
+            if i != j:
+                adj[i][j] += 0.15 * (1 + math.log1p(freq[j])) * treatment_boost
+
+    # Row-normalize transition matrix T
+    damping = 0.85
+    pi = [1.0 / n] * n
+
+    for _ in range(40):
+        next_pi = [(1.0 - damping) / n] * n
+        for i in range(n):
+            row_sum = sum(adj[i])
+            if row_sum > 0:
+                for j in range(n):
+                    next_pi[j] += damping * pi[i] * (adj[i][j] / row_sum)
+            else:
+                for j in range(n):
+                    next_pi[j] += damping * pi[i] / n
+        diff = sum(abs(a - b) for a, b in zip(next_pi, pi))
+        pi = next_pi
+        if diff < 1e-6:
+            break
+
+    max_pi = max(pi) if pi else 1.0
+    total_pi = sum(pi) if sum(pi) > 0 else 1.0
+
+    enriched = []
+    for idx, p in enumerate(precedents):
+        item = dict(p)
+        norm_score = round(pi[idx] / max_pi, 4) if max_pi > 0 else 0.0
+        eq_pct = round((pi[idx] / total_pi) * 100, 1)
+        if norm_score >= 0.78:
+            tier = "Anchoring Precedent"
+        elif norm_score >= 0.48:
+            tier = "Supporting Authority"
+        else:
+            tier = "Passing Reference"
+        item["centrality_score"] = norm_score
+        item["diffusion_equilibrium_pct"] = f"{eq_pct}%"
+        item["authority_tier"] = tier
+        enriched.append(item)
+
+    enriched.sort(key=lambda x: x["centrality_score"], reverse=True)
+    return enriched
+
+
 def is_legal_judgment(text: str) -> bool:
     """Check for court, decision, and proceeding signals in extracted text using AI semantic evaluator."""
     valid, _ = is_valid_indian_legal_document(text)
@@ -896,19 +1186,33 @@ def generate_summary_pipeline(pdf_bytes: bytes) -> dict:
         
     # 2. Execute Advanced NLU Metadata Extraction (With Citation Treatments!)
     entities = extract_nlu_legal_entities(raw_text)
+    entities["case_precedents"] = compute_precedent_diffusion_centrality(
+        raw_text, entities.get("case_precedents", [])
+    )
     
-    # 3. Partition Document into Rhetorical Zones
+    # 3. Partition Document into Rhetorical Zones & Compute Zone Entropy
     zones = segment_rhetorical_zones(raw_text)
+    zone_entropies = {
+        z_name: compute_shannon_entropy(z_text)
+        for z_name, z_text in zones.items()
+    }
     
-    # 4. Generate Summaries for Each Zone using fine-tuned model
-    print("🧠 Summarizing structured legal zones without truncation...")
+    # 4. Generate Summaries for Each Zone using Entropy-Guided Salience + LED Model
+    print("🧠 Summarizing structured legal zones with entropy-guided salience...")
     summarized_zones = {}
-    
-    # Provide generous input context to each zone so no source context is prematurely sliced
+
+    def _prepare_zone_context(zone_text: str, ratio: float, max_chars: int) -> str:
+        textrank_out = summarizer.summarize(zone_text, ratio=ratio)
+        if textrank_out and len(textrank_out.strip()) >= 120:
+            if len(textrank_out) > max_chars:
+                return select_high_entropy_salient_text(textrank_out, max_chars=max_chars)
+            return textrank_out
+        return select_high_entropy_salient_text(zone_text, max_chars=max_chars)
+
     zone_prompts = {
-        "facts": f"[ZONE: FACTS AND BACKGROUND]\n{summarizer.summarize(zones['facts'], ratio=0.35) or zones['facts'][:12000]}",
-        "rationale": f"[ZONE: COURT RATIONALE & RATIO]\n{summarizer.summarize(zones['rationale'], ratio=0.35) or zones['rationale'][:12000]}",
-        "held": f"[ZONE: FINAL RULING AND ORDER]\n{summarizer.summarize(zones['held'], ratio=0.5) or zones['held'][:8000]}"
+        "facts": f"[ZONE: FACTS AND BACKGROUND]\n{_prepare_zone_context(zones['facts'], 0.35, 12000)}",
+        "rationale": f"[ZONE: COURT RATIONALE & RATIO]\n{_prepare_zone_context(zones['rationale'], 0.35, 12000)}",
+        "held": f"[ZONE: FINAL RULING AND ORDER]\n{_prepare_zone_context(zones['held'], 0.5, 8000)}",
     }
     
     # Per-zone generation configurations: generous token ceilings so thoughts finish naturally
@@ -947,9 +1251,11 @@ def generate_summary_pipeline(pdf_bytes: bytes) -> dict:
     
     final_structured_summary = clean_generated_summary(final_structured_summary)
     
-    # 6. Closed-loop verification check
+    # 6. Closed-loop verification check + Information-Theoretic Divergence Audit
     summary_entities = extract_nlu_legal_entities(final_structured_summary)
     audit_report = verify_factual_integrity(entities, summary_entities)
+    info_audit = compute_information_divergence_audit(raw_text, final_structured_summary)
+    audit_report["information_metrics"] = info_audit
     
     return {
         "metadata": entities,
@@ -961,6 +1267,12 @@ def generate_summary_pipeline(pdf_bytes: bytes) -> dict:
         },
         "legal_symbols": entities.get("legal_symbols", []),
         "verification_audit": audit_report,
+        "physics_metrics": {
+            **info_audit,
+            "zone_entropies": zone_entropies,
+            "decoding_regime": "Ground-State Beam Search (T_eff -> 0)",
+            "diffusion_damping": 0.85,
+        },
         "word_counts": {
             "original_count": len(raw_text.split()),
             "summary_count": len(final_structured_summary.split())

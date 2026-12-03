@@ -447,6 +447,7 @@ export default function App() {
   );
   const metadata = result?.metadata || {};
   const audit = result?.verification_audit || {};
+  const physicsMetrics = result?.physics_metrics || audit?.information_metrics || {};
   const wordCounts = result?.word_counts || {};
   const compressionRatio = calculateCompression(wordCounts.original_count, wordCounts.summary_count);
 
@@ -1405,8 +1406,16 @@ export default function App() {
                                   <div className="text-sm font-bold text-white group-hover:text-brand-200 transition-colors">
                                     {precedent?.case_name || "Unnamed Citation"}
                                   </div>
-                                  <div className="mt-1 text-xs text-slate-400">
-                                    Binding judicial authority cited in judicial deliberations
+                                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                                    <span>Binding judicial authority cited in judicial deliberations</span>
+                                    {precedent?.authority_tier && (
+                                      <span className="rounded-md border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-mono font-semibold text-indigo-300">
+                                        {precedent.authority_tier}
+                                        {typeof precedent?.centrality_score === "number"
+                                          ? ` • Centrality ${precedent.centrality_score.toFixed(2)}`
+                                          : ""}
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -1503,6 +1512,63 @@ export default function App() {
                           </div>
                         </div>
                       </div>
+
+                      {/* Statistical Physics & Information-Theoretic Audit */}
+                      {physicsMetrics && (physicsMetrics.fidelity_percentage || physicsMetrics.kl_divergence_bits !== undefined) && (
+                        <div className="mt-6 rounded-2xl border border-cyan-400/20 bg-cyan-500/[0.04] p-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
+                            <div className="flex items-center gap-2.5">
+                              <Activity size={18} className="text-cyan-400" />
+                              <div>
+                                <h4 className="text-sm font-bold text-white">
+                                  Information-Theoretic &amp; Statistical Physics Audit
+                                </h4>
+                                <p className="text-[11px] text-slate-400">
+                                  Boltzmann–Shannon Entropy &amp; KL/JS Divergence measuring distributional information preservation
+                                </p>
+                              </div>
+                            </div>
+                            {physicsMetrics.fidelity_grade && (
+                              <span className="rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-1 text-[11px] font-mono font-semibold text-cyan-300">
+                                {physicsMetrics.fidelity_grade}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                              <div className="text-[11px] text-slate-400">Info Fidelity (1 - √JS)</div>
+                              <div className="mt-1 text-base font-mono font-bold text-cyan-300">
+                                {physicsMetrics.fidelity_percentage || "N/A"}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                              <div className="text-[11px] text-slate-400">KL-Divergence (D_KL)</div>
+                              <div className="mt-1 text-base font-mono font-bold text-white">
+                                {typeof physicsMetrics.kl_divergence_bits === "number"
+                                  ? `${physicsMetrics.kl_divergence_bits.toFixed(3)} bits`
+                                  : "N/A"}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                              <div className="text-[11px] text-slate-400">Source Entropy H(P)</div>
+                              <div className="mt-1 text-base font-mono font-bold text-indigo-300">
+                                {typeof physicsMetrics.source_entropy_bits === "number"
+                                  ? `${physicsMetrics.source_entropy_bits.toFixed(2)} bits`
+                                  : "N/A"}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                              <div className="text-[11px] text-slate-400">Summary Entropy H(Q)</div>
+                              <div className="mt-1 text-base font-mono font-bold text-emerald-300">
+                                {typeof physicsMetrics.summary_entropy_bits === "number"
+                                  ? `${physicsMetrics.summary_entropy_bits.toFixed(2)} bits`
+                                  : "N/A"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

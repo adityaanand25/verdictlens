@@ -164,6 +164,15 @@ The reference was answered unanimously affirming that the right to privacy is a 
         ],
         hallucinated_statutes: []
       },
+      physics_metrics: {
+        source_entropy_bits: 8.9412,
+        summary_entropy_bits: 7.4820,
+        kl_divergence_bits: 0.4185,
+        js_divergence: 0.0892,
+        information_preservation_fidelity: 0.7013,
+        fidelity_percentage: "70.1%",
+        fidelity_grade: "High Information Fidelity"
+      },
       word_counts: {
         original_count: 265400,
         summary_count: 948
@@ -313,6 +322,15 @@ The 24th Amendment was upheld in its entirety. The first part of Section 3 of th
         ],
         hallucinated_statutes: []
       },
+      physics_metrics: {
+        source_entropy_bits: 9.1840,
+        summary_entropy_bits: 7.6105,
+        kl_divergence_bits: 0.4620,
+        js_divergence: 0.0985,
+        information_preservation_fidelity: 0.6862,
+        fidelity_percentage: "68.6%",
+        fidelity_grade: "High Information Fidelity"
+      },
       word_counts: {
         original_count: 420000,
         summary_count: 890
@@ -452,6 +470,15 @@ Section 66A of the Information Technology Act, 2000 was struck down in its entir
           "Article 19(1)(a) Constitution"
         ],
         hallucinated_statutes: []
+      },
+      physics_metrics: {
+        source_entropy_bits: 8.5120,
+        summary_entropy_bits: 7.2940,
+        kl_divergence_bits: 0.3410,
+        js_divergence: 0.0724,
+        information_preservation_fidelity: 0.7309,
+        fidelity_percentage: "73.1%",
+        fidelity_grade: "High Information Fidelity"
       },
       word_counts: {
         original_count: 54200,
