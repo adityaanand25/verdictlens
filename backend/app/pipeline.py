@@ -1,6 +1,7 @@
 # app/pipeline.py
 import os
 import io
+import logging
 import math
 import re
 from collections import Counter
@@ -13,6 +14,8 @@ from pypdf import PdfReader
 from summa import summarizer
 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
 
+logger = logging.getLogger(__name__)
+
 # 1. Resolve Local Paths
 BASE_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(BASE_DIR / ".env")
@@ -22,7 +25,7 @@ MODEL_PATH = Path(
 if not MODEL_PATH.is_absolute():
     MODEL_PATH = BASE_DIR / MODEL_PATH
 
-print("⏳ Initializing models... (This may take a moment)")
+logger.info("Initializing models... (This may take a moment)")
 
 # Load Local Tokenizer & Model
 if not MODEL_PATH.exists():
@@ -41,7 +44,7 @@ model.to(device)
 # Load spacy for NLU
 nlp = spacy.load("en_core_web_sm")
 
-print(f"✅ Models loaded successfully on: {device.upper()}")
+logger.info("Models loaded successfully on: %s", device.upper())
 
 def preprocess_text(text: str) -> str:
     if not isinstance(text, str):
@@ -218,7 +221,7 @@ def extract_case_citations(text: str) -> list:
             if case_name not in citations:
                 citations.append(case_name)
 
-    return list(set(citations))[:8]  # De-duplicate and return top 8 citations
+    return list(set(citations))[:20]  # De-duplicate and return up to 20 citations
 
 
 
@@ -643,7 +646,7 @@ def extract_nlu_legal_entities(text: str) -> dict:
         if clean_act not in unique_acts:
             unique_acts.append(clean_act)
             
-    nlu_data["acts_sections"] = unique_acts[:10]
+    nlu_data["acts_sections"] = unique_acts[:30]
     
     # 📚 2. CASE CITATIONS & PRECEDENTS:
     # ✅ Upgrade: Analyzes surrounding context to extract citation treatments!
@@ -657,7 +660,7 @@ def extract_nlu_legal_entities(text: str) -> dict:
             "treatment": treatment
         })
         
-    nlu_data["case_precedents"] = structured_precedents[:6] # Top 6 precedents
+    nlu_data["case_precedents"] = structured_precedents[:20] # Top 20 precedents
     
     # 📅 3. STATISTICAL NLU (spaCy NER) for Dates & Core Parties
     doc = nlp(text[:10000])  # Focus on the background sections of the case
@@ -670,8 +673,8 @@ def extract_nlu_legal_entities(text: str) -> dict:
                 if ent.text not in nlu_data["parties"]:
                     nlu_data["parties"].append(ent.text)
                 
-    nlu_data["dates"] = nlu_data["dates"][:4]
-    nlu_data["parties"] = nlu_data["parties"][:6]
+    nlu_data["dates"] = nlu_data["dates"][:12]
+    nlu_data["parties"] = nlu_data["parties"][:15]
     
     # ⚖️ 4. SPECIAL LEGAL SYMBOLS & LATIN MAXIMS
     nlu_data["legal_symbols"] = analyze_legal_symbols(text)
@@ -1108,8 +1111,8 @@ def segment_rhetorical_zones(text: str) -> dict:
     total_sentences = len(sentences)
     
     # Default boundaries based on document length percentages (failsafe defaults)
-    facts_end = int(total_sentences * 0.35)
-    rationale_end = int(total_sentences * 0.85)
+    facts_end = max(1, int(total_sentences * 0.35))
+    rationale_end = max(facts_end + 1, int(total_sentences * 0.85))
     
     # Scan dynamically for structural marker shifts with semantic transition cues
     analysis_cues = [
@@ -1125,24 +1128,59 @@ def segment_rhetorical_zones(text: str) -> dict:
         "ORDER PASSED", "OPERATIVE PART"
     ]
 
-    for i, sentence in enumerate(sentences):
-        sent_upper = sentence.upper()
-        # Look for court entering the analysis stage
+    # Pick first analysis cue in [10%, 55%] range
+    for i in range(int(total_sentences * 0.10), int(total_sentences * 0.55)):
+        sent_upper = sentences[i].upper()
         if any(marker in sent_upper for marker in analysis_cues):
-            facts_end = min(i, int(total_sentences * 0.50))
-        # Look for the final executable ruling
-        if any(marker in sent_upper for marker in held_cues):
-            rationale_end = min(i, int(total_sentences * 0.90))
+            facts_end = max(1, i)
+            break
+
+    # Pick last held cue in [max(facts_end + 1, 65%), 95%] range so early citations don't collapse rationale
+    held_start = max(facts_end + 1, int(total_sentences * 0.65))
+    for i in range(int(total_sentences * 0.95), held_start - 1, -1):
+        if i < total_sentences and any(marker in sentences[i].upper() for marker in held_cues):
+            rationale_end = i
+            break
+
+    rationale_end = max(facts_end + 1, min(rationale_end, total_sentences - 1)) if total_sentences > 2 else total_sentences
             
-    facts_text = " ".join(sentences[:facts_end])
-    rationale_text = " ".join(sentences[facts_end:rationale_end])
-    held_text = " ".join(sentences[rationale_end:])
+    facts_text = " ".join(sentences[:facts_end]).strip()
+    rationale_text = " ".join(sentences[facts_end:rationale_end]).strip()
+    held_text = " ".join(sentences[rationale_end:]).strip()
+
+    # Non-empty safety fallback
+    if not rationale_text:
+        rationale_text = text
+    if not facts_text:
+        facts_text = " ".join(sentences[:max(1, total_sentences // 3)])
+    if not held_text:
+        held_text = " ".join(sentences[max(0, total_sentences - max(1, total_sentences // 5)):])
     
     return {
         "facts": facts_text,
         "rationale": rationale_text,
         "held": held_text
     }
+
+
+def ensure_complete_sentences(text: str) -> str:
+    """
+    Guarantees that a generated legal brief never terminates mid-sentence
+    and strips trailing degenerate bracketed citation artifacts.
+    """
+    # Strip trailing degenerate bracket sequences like "[8) [9) [10] [11c D]"
+    text = re.sub(r"(?:\s*[\[\(]\s*\d+[a-zA-Z]?\s*[\)\]]?)+[\s\[\(]*$", "", text).strip()
+    if not text:
+        return text
+    if re.search(r'[.!?]["\')\]]*$', text):
+        return text
+    # Find the last complete sentence boundary
+    matches = list(re.finditer(r'[.!?]["\')\]]*(?=\s|$)', text))
+    if matches:
+        last_end = matches[-1].end()
+        if last_end >= len(text) * 0.55:
+            return text[:last_end].strip()
+    return text.rstrip(",;:- ") + "."
 
 
 def clean_generated_summary(text: str) -> str:
@@ -1198,7 +1236,7 @@ def generate_summary_pipeline(pdf_bytes: bytes) -> dict:
     }
     
     # 4. Generate Summaries for Each Zone using Entropy-Guided Salience + LED Model
-    print("🧠 Summarizing structured legal zones with entropy-guided salience...")
+    logger.info("Summarizing structured legal zones with entropy-guided salience...")
     summarized_zones = {}
 
     def _prepare_zone_context(zone_text: str, ratio: float, max_chars: int) -> str:
@@ -1210,36 +1248,49 @@ def generate_summary_pipeline(pdf_bytes: bytes) -> dict:
         return select_high_entropy_salient_text(zone_text, max_chars=max_chars)
 
     zone_prompts = {
-        "facts": f"[ZONE: FACTS AND BACKGROUND]\n{_prepare_zone_context(zones['facts'], 0.35, 12000)}",
-        "rationale": f"[ZONE: COURT RATIONALE & RATIO]\n{_prepare_zone_context(zones['rationale'], 0.35, 12000)}",
-        "held": f"[ZONE: FINAL RULING AND ORDER]\n{_prepare_zone_context(zones['held'], 0.5, 8000)}",
+        "facts": _prepare_zone_context(zones['facts'], 0.40, 24000),
+        "rationale": _prepare_zone_context(zones['rationale'], 0.40, 24000),
+        "held": _prepare_zone_context(zones['held'], 0.60, 16000),
     }
     
-    # Per-zone generation configurations: generous token ceilings so thoughts finish naturally
+    # Per-zone generation configurations: stay safely within max_decoder_position_embeddings (1024)
     zone_generation_params = {
-        "facts": {"min_length": 80, "max_new_tokens": 450},
-        "rationale": {"min_length": 100, "max_new_tokens": 550},
-        "held": {"min_length": 60, "max_new_tokens": 350},
+        "facts": {"min_length": 60, "max_new_tokens": 750},
+        "rationale": {"min_length": 80, "max_new_tokens": 950},
+        "held": {"min_length": 45, "max_new_tokens": 550},
     }
     
     for zone_name, prompt_text in zone_prompts.items():
-        inputs = tokenizer(prompt_text, max_length=4096, truncation=True, return_tensors="pt").to(device)
-        params = zone_generation_params.get(zone_name, {"min_length": 60, "max_new_tokens": 400})
+        if not prompt_text or not prompt_text.strip():
+            summarized_zones[zone_name] = ""
+            continue
+        inputs = tokenizer(prompt_text, max_length=8192, truncation=True, return_tensors="pt").to(device)
+        input_token_len = int(inputs.input_ids.shape[1])
+        global_attention_mask = torch.zeros_like(inputs.input_ids)
+        global_attention_mask[:, 0] = 1
+        params = zone_generation_params.get(zone_name, {"min_length": 60, "max_new_tokens": 700})
+        dynamic_min = min(params["min_length"], max(25, int(input_token_len * 0.25)))
+        dynamic_max = min(params["max_new_tokens"], max(dynamic_min + 40, int(input_token_len * 0.70)))
         
         with torch.no_grad():
             summary_ids = model.generate(
                 inputs.input_ids,
                 attention_mask=inputs.attention_mask,
+                global_attention_mask=global_attention_mask,
+                use_cache=True,                    # Enable KV-cache (config.json had use_cache=false)
                 num_beams=4,                       # High-precision beam search
-                min_length=params["min_length"],   # Minimum substantive depth
-                max_new_tokens=params["max_new_tokens"], # Generous ceiling to prevent truncation
+                min_length=dynamic_min,            # Proportional minimum depth
+                max_new_tokens=dynamic_max,        # Proportional ceiling within 1024 decoder limit
+                length_penalty=0.85,               # Concise, faithful termination without padding hallucinations
                 repetition_penalty=1.2,            # Avoid repetitive phrasing
                 no_repeat_ngram_size=3,            # Avoid 3-gram repeating loops
                 early_stopping=True
             )
         decoded_text = tokenizer.decode(summary_ids[0], skip_special_tokens=True).strip()
-        # Clean any zone prompt artifacts
+        # Clean any residual whitespace and ensure complete sentence ending
         decoded_text = re.sub(r"\[ZONE:\s*[^\]]+\]", "", decoded_text, flags=re.IGNORECASE).strip()
+        decoded_text = re.sub(r"[ \t]+", " ", decoded_text).strip()
+        decoded_text = ensure_complete_sentences(decoded_text)
         summarized_zones[zone_name] = decoded_text
         
     # 5. Construct the Final Structured Legal Summary

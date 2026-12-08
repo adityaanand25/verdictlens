@@ -1178,7 +1178,7 @@ export default function App() {
 
                     {briefViewMode === "full" ? (
                       /* Full Uncut Document View */
-                      <section className="glass-card group rounded-2xl p-6 sm:p-8 relative overflow-hidden">
+                      <section className="glass-card group rounded-2xl p-6 sm:p-8 relative overflow-x-hidden">
                         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.06]">
                           <div className="flex items-center gap-3">
                             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/20 border border-brand-500/30 text-brand-300">
@@ -1231,7 +1231,7 @@ export default function App() {
                         return (
                           <section
                             key={section.key}
-                            className="glass-card group rounded-2xl p-6 sm:p-8 relative overflow-hidden"
+                            className="glass-card group rounded-2xl p-6 sm:p-8 relative overflow-x-hidden"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.06]">
                               <div className="flex items-center gap-3">
